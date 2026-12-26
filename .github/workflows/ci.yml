@@ -34,6 +34,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Set ephemeral PHP test key
+        run: echo "APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist
       - name: Run PHP tests
@@ -55,6 +57,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: bcmath, curl, gd, intl, pdo_sqlite, zip
+          coverage: none
+      - name: Set ephemeral PHP build key
+        run: echo "APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
+      - name: Install PHP dependencies required by frontend assets
+        run: composer install --no-interaction --prefer-dist
       - run: npm ci
       - run: npm test
       - run: npm run build
