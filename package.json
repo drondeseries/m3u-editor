@@ -3,7 +3,8 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "test": "node --test tests/frontend/*.test.mjs"
     },
     "devDependencies": {
         "@tailwindcss/forms": "^0.5.10",

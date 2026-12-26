@@ -1,0 +1,136 @@
+name: Fork Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to test
+        required: true
+        type: string
+        default: master
+      packages:
+        description: Space-separated test targets (php is supported)
+        required: false
+        type: string
+        default: php
+      run:
+        description: Optional PHPUnit/Pest test filter
+        required: false
+        type: string
+        default: ""
+      race:
+        description: Run tests with -race (not applicable to PHP)
+        required: false
+        type: boolean
+        default: false
+      postgres:
+        description: Also run the PHP suite against PostgreSQL 16
+        required: false
+        type: boolean
+        default: false
+      web:
+        description: Test and build the Vite frontend
+        required: false
+        type: boolean
+        default: true
+      sdk:
+        description: Request SDK tests (no separate SDK package exists)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    if: contains(format(' {0} ', inputs.packages), ' php ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: bcmath, curl, gd, intl, pdo_sqlite, zip
+          coverage: none
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run PHP tests
+        env:
+          FILTER: ${{ inputs.run }}
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"
+        run: |
+          if [ -n "$FILTER" ]; then php artisan test --filter "$FILTER"; else php artisan test; fi
+
+  postgres:
+    if: inputs.postgres && contains(format(' {0} ', inputs.packages), ' php ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: m3u
+          POSTGRES_PASSWORD: m3u
+          POSTGRES_DB: m3u
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U m3u -d m3u"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: bcmath, curl, gd, intl, pdo_pgsql, zip
+          coverage: none
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run PHP tests against PostgreSQL
+        env:
+          FILTER: ${{ inputs.run }}
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: m3u
+          DB_USERNAME: m3u
+          DB_PASSWORD: m3u
+        run: |
+          if [ -n "$FILTER" ]; then php artisan test --filter "$FILTER"; else php artisan test; fi
+
+  frontend:
+    if: inputs.web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  optional-stack-notice:
+    if: inputs.race || inputs.sdk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain unsupported stack inputs
+        env:
+          RACE: ${{ inputs.race }}
+          SDK: ${{ inputs.sdk }}
+        run: |
+          if [ "$RACE" = "true" ]; then echo "::notice::Race detection is not available for PHP tests."; fi
+          if [ "$SDK" = "true" ]; then echo "::notice::This repository has no separate SDK package."; fi
